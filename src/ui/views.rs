@@ -569,6 +569,15 @@ impl App {
             self.quitar_switch(ui, theme::regular(11.0));
         });
         ui.add_space(10.0);
+        widgets::card_cfg(ui, |ui| {
+            Self::cfg_title(ui, "ℹ Acerca de");
+            widgets::label(ui, &format!("McTools v{}", mctools::VERSION), theme::bold(12.0), TEXT);
+            ui.add_space(4.0);
+            widgets::label(ui, "Hecho en Rust (interfaz egui)", theme::regular(11.0), GREEN);
+            ui.add_space(4.0);
+            widgets::label(ui, "Herramientas de IMEI y Etiquetas · Hecho por Micael", theme::regular(10.0), MUTED);
+        });
+        ui.add_space(10.0);
     }
 
     // ==================================================================
