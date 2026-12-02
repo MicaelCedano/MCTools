@@ -1,0 +1,49 @@
+name: Release
+
+# Al crear un tag vX.Y.Z se compila McTools.exe y se publica en GitHub Releases.
+# McTools.exe es el ÚNICO asset .exe del release: así lo encuentran tanto esta
+# versión como la versión anterior en Python (que descarga el primer ".exe").
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Comprobar que el tag coincide con la versión de Cargo.toml
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          CARGO_VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          if [ "$TAG" != "$CARGO_VERSION" ]; then
+            echo "El tag v$TAG no coincide con la versión $CARGO_VERSION de Cargo.toml" >&2
+            exit 1
+          fi
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Compilar
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Publicar release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp target/x86_64-pc-windows-msvc/release/McTools.exe McTools.exe
+          gh release create "$GITHUB_REF_NAME" McTools.exe \
+            --title "McTools $GITHUB_REF_NAME" \
+            --generate-notes
