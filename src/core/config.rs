@@ -7,6 +7,9 @@ use super::pyjson;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
+/// Marca de que ya se quitaron los modelos de ejemplo de versiones antiguas.
+const EJEMPLOS_LIMPIADOS: &str = "modelos_ejemplo_limpiados";
+
 pub const CONFIG_FILE_NAME: &str = "etiqueta_config.json";
 
 /// Modelos de ejemplo de versiones antiguas que se limpian de la configuración.
@@ -84,23 +87,34 @@ impl ConfigStore {
 
     // --- Modelos aprendidos ---
 
+    /// Modelos aprendidos.
+    ///
+    /// La versión original quitaba en cada lectura los modelos de ejemplo de
+    /// versiones antiguas ("iphone 15 pro", "ipad air"…), así que si el usuario
+    /// guardaba uno de esos nombres desaparecía de la lista. Ahora esa limpieza se
+    /// hace una sola vez (se marca con `modelos_ejemplo_limpiados`) y después se
+    /// respeta lo que el usuario guarde.
     pub fn obtener_lista_modelos(&self) -> Vec<String> {
         let mut cfg = self.read();
         let modelos: Vec<Value> = match cfg.get("custom_modelos") {
             Some(Value::Array(a)) => a.clone(),
             _ => Vec::new(),
         };
+        let ya_limpio = matches!(cfg.get(EJEMPLOS_LIMPIADOS), Some(Value::Bool(true)));
         let limpios: Vec<String> = modelos
             .iter()
             .filter_map(|m| m.as_str())
-            .filter(|m| !is_prepopulated(m))
+            .filter(|m| ya_limpio || !is_prepopulated(m))
             .map(|m| m.to_string())
             .collect();
-        if limpios.len() != modelos.len() {
-            cfg.insert(
-                "custom_modelos".into(),
-                Value::Array(limpios.iter().cloned().map(Value::String).collect()),
-            );
+        if !ya_limpio {
+            if limpios.len() != modelos.len() {
+                cfg.insert(
+                    "custom_modelos".into(),
+                    Value::Array(limpios.iter().cloned().map(Value::String).collect()),
+                );
+            }
+            cfg.insert(EJEMPLOS_LIMPIADOS.into(), Value::Bool(true));
             self.write(&cfg);
         }
         limpios
@@ -112,27 +126,20 @@ impl ConfigStore {
         if modelo_clean.chars().count() < 2 {
             return false;
         }
-        let mut cfg = self.read();
-        let mut modelos: Vec<String> = match cfg.get("custom_modelos") {
-            Some(Value::Array(a)) => a
-                .iter()
-                .filter_map(|m| m.as_str())
-                .filter(|m| !is_prepopulated(m))
-                .map(|m| m.to_string())
-                .collect(),
-            _ => Vec::new(),
-        };
+        // Aplica la limpieza única de ejemplos antes de agregar.
+        let mut modelos = self.obtener_lista_modelos();
         let lower = super::pycompat::lower(modelo_clean);
-        if !modelos.iter().any(|m| super::pycompat::lower(m) == lower) {
-            modelos.insert(0, modelo_clean.to_string());
-            cfg.insert(
-                "custom_modelos".into(),
-                Value::Array(modelos.into_iter().map(Value::String).collect()),
-            );
-            self.write(&cfg);
-            return true;
+        if modelos.iter().any(|m| super::pycompat::lower(m) == lower) {
+            return false;
         }
-        false
+        modelos.insert(0, modelo_clean.to_string());
+        let mut cfg = self.read();
+        cfg.insert(
+            "custom_modelos".into(),
+            Value::Array(modelos.into_iter().map(Value::String).collect()),
+        );
+        self.write(&cfg);
+        true
     }
 
     // --- Logo ---
@@ -299,7 +306,26 @@ mod tests {
         let text = std::fs::read_to_string(store.path()).unwrap();
         assert_eq!(
             text,
-            "{\n    \"logo_enabled\": false,\n    \"custom_modelos\": [\n        \"Galaxy A55\"\n    ]\n}"
+            "{\n    \"logo_enabled\": false,\n    \"modelos_ejemplo_limpiados\": true,\n    \"custom_modelos\": [\n        \"Galaxy A55\"\n    ]\n}"
         );
+    }
+
+    #[test]
+    fn modelos_de_ejemplo_se_limpian_una_sola_vez() {
+        let dir = std::env::temp_dir().join(format!("mct_cfg_ej_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ConfigStore::new(&dir);
+        // Configuración vieja con modelos de ejemplo mezclados con uno propio.
+        std::fs::write(
+            store.path(),
+            "{\"custom_modelos\": [\"iphone 16 pro\", \"Moto G84\", \"ipad air\"]}",
+        )
+        .unwrap();
+        assert_eq!(store.obtener_lista_modelos(), vec!["Moto G84"]);
+        // Después de la limpieza, un modelo con nombre de ejemplo se conserva.
+        assert!(store.guardar_nuevo_modelo("iPhone 15 Pro"));
+        assert_eq!(store.obtener_lista_modelos(), vec!["iPhone 15 Pro", "Moto G84"]);
+        assert_eq!(store.obtener_lista_modelos(), vec!["iPhone 15 Pro", "Moto G84"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
