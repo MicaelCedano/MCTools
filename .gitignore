@@ -14,6 +14,11 @@ __pycache__/
 Thumbs.db
 etiqueta_config.json
 *.pdf
+!tests/equivalence/golden_pdf/*.pdf
 *.png.new
 *.exe.new
 *.exe.old
+
+# Rust
+/target/
+tests/out/

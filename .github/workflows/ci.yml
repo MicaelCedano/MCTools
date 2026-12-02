@@ -1,0 +1,48 @@
+name: CI
+
+# Compila y prueba en cada PR y en cada push a main. El .exe queda como
+# artefacto descargable de la ejecución (no se publica ningún release).
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tests-linux:
+    name: Tests de equivalencia (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+      - name: Tests (núcleo, etiquetas y PDFs contra la versión original)
+        run: cargo test --release
+
+  windows:
+    name: Compilar McTools.exe (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --release
+      - name: Compilar
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: McTools-exe
+          path: target/x86_64-pc-windows-msvc/release/McTools.exe
+          if-no-files-found: error
